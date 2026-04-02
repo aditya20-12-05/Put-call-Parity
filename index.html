@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Put-Call Parity Simulator</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=DM+Serif+Display&family=DM+Sans:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0d0f14;
+      --surface:   #141720;
+      --surface2:  #1c2030;
+      --border:    rgba(255,255,255,0.08);
+      --border-hi: rgba(255,255,255,0.16);
+      --accent:    #7ef4c4;
+      --accent2:   #f4b87e;
+      --danger:    #f4717e;
+      --text:      #e8eaf2;
+      --muted:     #7a8099;
+      --mono:      'IBM Plex Mono', monospace;
+      --serif:     'DM Serif Display', serif;
+      --sans:      'DM Sans', sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      padding: 2rem 1rem 4rem;
+    }
+
+    /* subtle grid background */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(126,244,196,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(126,244,196,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .container {
+      max-width: 860px;
+      margin: 0 auto;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* ── Header ── */
+    header { margin-bottom: 2.5rem; }
+
+    .tag {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      border: 1px solid rgba(126,244,196,0.3);
+      padding: 3px 10px;
+      border-radius: 2px;
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      font-family: var(--serif);
+      font-size: clamp(28px, 5vw, 42px);
+      font-weight: 400;
+      color: var(--text);
+      line-height: 1.15;
+      margin-bottom: 8px;
+    }
+
+    h1 span { color: var(--accent); }
+
+    .subtitle {
+      font-size: 14px;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    /* ── Equation banner ── */
+    .eq-banner {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.5rem;
+      margin-bottom: 2rem;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .eq-formula {
+      font-family: var(--mono);
+      font-size: 15px;
+      color: var(--accent);
+      letter-spacing: 0.04em;
+    }
+
+    .eq-desc {
+      font-size: 12px;
+      color: var(--muted);
+      flex: 1;
+    }
+
+    /* ── Grid layout ── */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 620px) {
+      .main-grid { grid-template-columns: 1fr; }
+    }
+
+    /* ── Card ── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+    }
+
+    .card-title {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 1.25rem;
+    }
+
+    /* ── Slider rows ── */
+    .slider-row { margin-bottom: 1.1rem; }
+    .slider-row:last-child { margin-bottom: 0; }
+
+    .slider-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 6px;
+    }
+
+    .slider-label { font-size: 13px; color: var(--muted); }
+
+    .slider-symbol {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--accent2);
+      background: rgba(244,184,126,0.1);
+      padding: 1px 6px;
+      border-radius: 3px;
+    }
+
+    .slider-value {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    input[type=range] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 3px;
+      background: var(--border-hi);
+      border-radius: 2px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid var(--bg);
+      cursor: pointer;
+      transition: transform 0.15s;
+    }
+
+    input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.2); }
+
+    input[type=range].put-slider::-webkit-slider-thumb { background: var(--accent2); }
+    input[type=range].danger-slider::-webkit-slider-thumb { background: var(--danger); }
+
+    /* ── BS mode toggle ── */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+      margin-top: 1rem;
+    }
+
+    .toggle-label { font-size: 13px; color: var(--muted); flex: 1; }
+
+    .toggle {
+      position: relative;
+      width: 40px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    .toggle input { opacity: 0; width: 0; height: 0; }
+
+    .toggle-track {
+      position: absolute;
+      inset: 0;
+      background: var(--surface2);
+      border: 1px solid var(--border-hi);
+      border-radius: 11px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .toggle input:checked + .toggle-track { background: rgba(126,244,196,0.25); border-color: var(--accent); }
+
+    .toggle-track::after {
+      content: '';
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      left: 3px;
+      top: 3px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: transform 0.2s, background 0.2s;
+    }
+
+    .toggle input:checked + .toggle-track::after {
+      transform: translateX(18px);
+      background: var(--accent);
+    }
+
+    /* ── Metrics row ── */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 480px) { .metrics { grid-template-columns: 1fr 1fr; } }
+
+    .metric {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+
+    .metric-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .metric-val {
+      font-family: var(--mono);
+      font-size: 20px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    /* ── Parity display ── */
+    .parity-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin-bottom: 16px;
+    }
+
+    .parity-header {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 1.25rem;
+    }
+
+    .parity-sides {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .parity-side { flex: 1; min-width: 140px; }
+
+    .parity-side-label {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-family: var(--mono);
+    }
+
+    .parity-side-val {
+      font-family: var(--serif);
+      font-size: 32px;
+      color: var(--text);
+    }
+
+    .parity-op {
+      font-family: var(--mono);
+      font-size: 18px;
+      color: var(--muted);
+    }
+
+    /* ── Status ── */
+    .status {
+      border-radius: 8px;
+      padding: 12px 16px;
+      font-family: var(--mono);
+      font-size: 13px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .status.ok {
+      background: rgba(126,244,196,0.08);
+      border: 1px solid rgba(126,244,196,0.25);
+      color: var(--accent);
+    }
+
+    .status.arb {
+      background: rgba(244,113,126,0.08);
+      border: 1px solid rgba(244,113,126,0.3);
+      color: var(--danger);
+    }
+
+    .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .status.ok .status-dot { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+    .status.arb .status-dot { background: var(--danger); box-shadow: 0 0 6px var(--danger); animation: pulse 1s infinite; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    /* ── Arbitrage box ── */
+    .arb-box {
+      background: var(--surface);
+      border: 1px solid rgba(244,113,126,0.25);
+      border-radius: 10px;
+      padding: 1.5rem;
+      display: none;
+    }
+
+    .arb-box.visible { display: block; }
+
+    .arb-title {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--danger);
+      margin-bottom: 1.25rem;
+    }
+
+    .arb-step {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      margin-bottom: 10px;
+    }
+
+    .arb-step:last-child { margin-bottom: 0; }
+
+    .arb-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: rgba(244,113,126,0.15);
+      border: 1px solid rgba(244,113,126,0.3);
+      color: var(--danger);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .arb-action {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+      margin-bottom: 2px;
+    }
+
+    .arb-detail {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .arb-profit {
+      margin-top: 1.25rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--accent);
+    }
+
+    /* ── Divider ── */
+    .sep {
+      height: 1px;
+      background: var(--border);
+      margin: 1rem 0;
+    }
+
+    /* ── Footer ── */
+    footer {
+      margin-top: 3rem;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div class="tag">Options Theory</div>
+    <h1>Put-Call <span>Parity</span></h1>
+    <p class="subtitle">Interactive arbitrage simulator — European options, continuous discounting</p>
+  </header>
+
+  <div class="eq-banner">
+    <div class="eq-formula">C + PV(K) = P + S</div>
+    <div class="eq-desc">where PV(K) = K · e<sup>−rT</sup> &nbsp;|&nbsp; C = call price &nbsp;|&nbsp; P = put price &nbsp;|&nbsp; S = stock price</div>
+  </div>
+
+  <div class="main-grid">
+
+    <!-- Market parameters -->
+    <div class="card">
+      <div class="card-title">Market parameters</div>
+
+      <div class="slider-row">
+        <div class="slider-meta">
+          <span class="slider-label">Stock price</span>
+          <span class="slider-symbol">S</span>
+          <span class="slider-value" id="S-out">$100.00</span>
+        </div>
+        <input type="range" id="S" min="50" max="200" value="100" step="1">
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-meta">
+          <span class="slider-label">Strike price</span>
+          <span class="slider-symbol">K</span>
+          <span class="slider-value" id="K-out">$100.00</span>
+        </div>
+        <input type="range" id="K" min="50" max="200" value="100" step="1">
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-meta">
+          <span class="slider-label">Risk-free rate (% p.a.)</span>
+          <span class="slider-symbol">r</span>
+          <span class="slider-value" id="r-out">5.0%</span>
+        </div>
+        <input type="range" id="r" min="0" max="15" value="5" step="0.1">
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-meta">
+          <span class="slider-label">Time to expiry (years)</span>
+          <span class="slider-symbol">T</span>
+          <span class="slider-value" id="T-out">1.00 yr</span>
+        </div>
+        <input type="range" id="T" min="0.1" max="3" value="1" step="0.05">
+      </div>
+    </div>
+
+    <!-- Option prices -->
+    <div class="card">
+      <div class="card-title">Option prices</div>
+
+      <div class="slider-row">
+        <div class="slider-meta">
+          <span class="slider-label">Call option price</span>
+          <span class="slider-symbol">C</span>
+          <span class="slider-value" id="C-out">$12.00</span>
+        </div>
+        <input type="range" id="C" min="0" max="80" value="12" step="0.1">
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-meta">
+          <span class="slider-label">Put option price</span>
+          <span class="slider-symbol">P</span>
+          <span class="slider-value" id="P-out">$7.20</span>
+        </div>
+        <input type="range" class="put-slider" id="P" min="0" max="80" value="7.2" step="0.1">
+      </div>
+
+      <div class="sep"></div>
+
+      <div class="toggle-row">
+        <span class="toggle-label">Auto-compute fair C &amp; P via Black-Scholes</span>
+        <label class="toggle">
+          <input type="checkbox" id="bsMode">
+          <span class="toggle-track"></span>
+        </label>
+      </div>
+
+      <div id="bsVolRow" style="display:none; margin-top:1rem;">
+        <div class="slider-row">
+          <div class="slider-meta">
+            <span class="slider-label">Volatility</span>
+            <span class="slider-symbol">σ</span>
+            <span class="slider-value" id="vol-out">25%</span>
+          </div>
+          <input type="range" class="danger-slider" id="vol" min="1" max="100" value="25" step="1">
+        </div>
+      </div>
+
+      <p style="font-size:12px; color:var(--muted); margin-top:12px; line-height:1.6;">
+        In manual mode, slide C &amp; P independently to create mispricing and observe the arbitrage strategy.
+      </p>
+    </div>
+  </div>
+
+  <!-- Metrics -->
+  <div class="metrics">
+    <div class="metric">
+      <div class="metric-label">PV(K) = K·e⁻ʳᵀ</div>
+      <div class="metric-val" id="pvk-out">—</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">LHS = C + PV(K)</div>
+      <div class="metric-val" id="lhs-out">—</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">RHS = P + S</div>
+      <div class="metric-val" id="rhs-out">—</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Mispricing Δ</div>
+      <div class="metric-val" id="diff-out">—</div>
+    </div>
+  </div>
+
+  <!-- Parity visual -->
+  <div class="parity-card">
+    <div class="parity-header">Parity equation — C + PV(K)  vs  P + S</div>
+    <div class="parity-sides">
+      <div class="parity-side">
+        <div class="parity-side-label">LHS &mdash; Call + PV(Strike)</div>
+        <div class="parity-side-val" id="lhs-big">—</div>
+      </div>
+      <div class="parity-op" id="eq-op">=?</div>
+      <div class="parity-side">
+        <div class="parity-side-label">RHS &mdash; Put + Stock</div>
+        <div class="parity-side-val" id="rhs-big">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Status -->
+  <div class="status ok" id="status-box">
+    <span class="status-dot"></span>
+    <span id="status-text">Calculating…</span>
+  </div>
+
+  <!-- Arbitrage -->
+  <div class="arb-box" id="arb-box">
+    <div class="arb-title">Arbitrage strategy &mdash; risk-free profit available today</div>
+    <div id="arb-steps"></div>
+    <div class="arb-profit" id="arb-profit"></div>
+  </div>
+
+  <footer>
+    Put-Call Parity Simulator &mdash; European options &mdash; Continuous compounding &amp; Black-Scholes pricing
+  </footer>
+
+</div>
+
+<script>
+  function norm(x) {
+    const t = 1 / (1 + 0.2316419 * Math.abs(x));
+    const d = 0.3989422820 * Math.exp(-x * x / 2);
+    const p = 1 - d * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+    return x >= 0 ? p : 1 - p;
+  }
+
+  function blackScholes(S, K, r, T, vol) {
+    const s = vol / 100, rr = r / 100;
+    const d1 = (Math.log(S / K) + (rr + s * s / 2) * T) / (s * Math.sqrt(T));
+    const d2 = d1 - s * Math.sqrt(T);
+    return {
+      call: S * norm(d1) - K * Math.exp(-rr * T) * norm(d2),
+      put:  K * Math.exp(-rr * T) * norm(-d2) - S * norm(-d1)
+    };
+  }
+
+  function fmt(n) { return '$' + Math.abs(n).toFixed(2); }
+  function fmtSigned(n) { return (n >= 0 ? '+' : '-') + '$' + Math.abs(n).toFixed(2); }
+
+  const $ = id => document.getElementById(id);
+
+  function update() {
+    const S = +$('S').value, K = +$('K').value, r = +$('r').value, T = +$('T').value;
+    const bsMode = $('bsMode').checked;
+    $('bsVolRow').style.display = bsMode ? 'block' : 'none';
+
+    let C, P;
+    if (bsMode) {
+      const bs = blackScholes(S, K, r, T, +$('vol').value);
+      C = bs.call; P = bs.put;
+      $('C').value = Math.min(80, Math.max(0, C));
+      $('P').value = Math.min(80, Math.max(0, P));
+    } else {
+      C = +$('C').value; P = +$('P').value;
+    }
+
+    $('S-out').textContent  = fmt(S);
+    $('K-out').textContent  = fmt(K);
+    $('r-out').textContent  = r.toFixed(1) + '%';
+    $('T-out').textContent  = T.toFixed(2) + ' yr';
+    $('C-out').textContent  = fmt(C);
+    $('P-out').textContent  = fmt(P);
+    $('vol-out').textContent = $('vol').value + '%';
+
+    const pvK = K * Math.exp(-(r / 100) * T);
+    const lhs = C + pvK;
+    const rhs = P + S;
+    const diff = lhs - rhs;
+
+    $('pvk-out').textContent = fmt(pvK);
+    $('lhs-out').textContent = fmt(lhs);
+    $('rhs-out').textContent = fmt(rhs);
+    $('diff-out').textContent = fmtSigned(diff);
+    $('lhs-big').textContent = fmt(lhs);
+    $('rhs-big').textContent = fmt(rhs);
+
+    const tol = 0.05;
+    const statusBox = $('status-box');
+    const arbBox = $('arb-box');
+
+    if (Math.abs(diff) <= tol) {
+      statusBox.className = 'status ok';
+      $('status-text').textContent =
+        'Parity holds — no arbitrage opportunity (|LHS − RHS| = $' + Math.abs(diff).toFixed(2) + ' ≤ $0.05 threshold)';
+      arbBox.classList.remove('visible');
+    } else {
+      statusBox.className = 'status arb';
+      $('status-text').textContent =
+        'Parity violated — arbitrage exists! LHS ' + (diff > 0 ? '>' : '<') + ' RHS by $' + Math.abs(diff).toFixed(2);
+      arbBox.classList.add('visible');
+      renderArb(S, K, r, T, C, P, pvK, diff);
+    }
+  }
+
+  function renderArb(S, K, r, T, C, P, pvK, diff) {
+    const profit = Math.abs(diff).toFixed(2);
+    let steps;
+
+    if (diff > 0) {
+      // LHS > RHS → sell call + bond, buy put + stock
+      steps = [
+        { action: 'Sell (write) the call', detail: 'Receive C = ' + fmt(C) + ' upfront.' },
+        { action: 'Short a zero-coupon bond worth PV(K)', detail: 'Borrow PV(K) = ' + fmt(pvK) + ' today; repay K = ' + fmt(K) + ' at expiry.' },
+        { action: 'Buy the put', detail: 'Pay P = ' + fmt(P) + ' upfront.' },
+        { action: 'Buy the stock', detail: 'Pay S = ' + fmt(S) + ' upfront.' },
+        { action: 'Net cash inflow today', detail: 'C + PV(K) − P − S = +$' + profit + '  ← risk-free profit locked in now.' },
+        { action: 'At expiry — any stock price', detail: 'Long put + short call = short forward; bond repayment + stock offset exactly → zero net payoff. Profit already pocketed.' },
+      ];
+    } else {
+      // LHS < RHS → buy call + bond, sell put + stock
+      steps = [
+        { action: 'Buy the call', detail: 'Pay C = ' + fmt(C) + ' upfront.' },
+        { action: 'Buy a zero-coupon bond worth PV(K)', detail: 'Invest PV(K) = ' + fmt(pvK) + ' today; receive K = ' + fmt(K) + ' at expiry.' },
+        { action: 'Sell (write) the put', detail: 'Receive P = ' + fmt(P) + ' upfront.' },
+        { action: 'Short sell the stock', detail: 'Receive S = ' + fmt(S) + ' upfront.' },
+        { action: 'Net cash inflow today', detail: 'P + S − C − PV(K) = +$' + profit + '  ← risk-free profit locked in now.' },
+        { action: 'At expiry — any stock price', detail: 'Short put + long call = long forward; bond proceeds + short stock repayment cancel exactly → zero net payoff. Profit already pocketed.' },
+      ];
+    }
+
+    $('arb-steps').innerHTML = steps.map((s, i) => `
+      <div class="arb-step">
+        <div class="arb-num">${i + 1}</div>
+        <div>
+          <div class="arb-action">${s.action}</div>
+          <div class="arb-detail">${s.detail}</div>
+        </div>
+      </div>
+    `).join('');
+
+    $('arb-profit').textContent =
+      '→ Risk-free profit = $' + profit + ' today, zero exposure at expiry (no assumptions on future stock price).';
+  }
+
+  ['S','K','r','T','C','P','vol'].forEach(id => $( id ).addEventListener('input', update));
+  $('bsMode').addEventListener('change', update);
+  update();
+</script>
+</body>
+</html>
